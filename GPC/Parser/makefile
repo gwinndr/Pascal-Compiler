@@ -7,21 +7,36 @@ LIBS = -ly -ll -lm
 GRAMMAR_DIR = LexAndYacc
 TREE_DIR = ParseTree
 
-CCFLAGS = $(FLAGS) $(OPTIMIZE)
+# Base CCFLAGS without debug flags
+CCFLAGS_BASE = $(FLAGS) $(OPTIMIZE)
+# Extra flags that can be passed from command line
+EXTRA_CCFLAGS ?=
+# Final CCFLAGS used in compilation
+CCFLAGS = $(CCFLAGS_BASE) $(EXTRA_CCFLAGS)
 
 # Object files to build
 GPC_OBJS = ParsePascal.o
 TREE_OBJS = List/List.o $(TREE_DIR)/tree.o
 SEM_OBJS = SemCheck.o SemCheck_stmt.o SemCheck_expr.o HashTable.o SymTab.o
-PARSER_OBJS = $(GRAMMAR_DIR)/lex.yy.o $(GRAMMAR_DIR)/y.tab.o
+PARSER_OBJS = $(GRAMMAR_DIR)/lex.yy.o $(GRAMMAR_DIR)/Grammar.tab.o
 ALL_OBJS = $(GPC_OBJS) $(TREE_OBJS) $(SEM_OBJS) $(PARSER_OBJS)
 
 ######## THE MAIN BUILD RULES ###########
-release: lexAndYacc parser
+release:
+	cd LexAndYacc && $(MAKE)
+	$(MAKE) parser
 
-debug_flexbison: debugFlexBison
-debug_bison: bisonDebug parser
-debug_flex: flexDebug parser
+debug_flexbison:
+	cd $(GRAMMAR_DIR) && $(MAKE) flexDebug
+	$(MAKE) parser EXTRA_CCFLAGS="-DDEBUG_BISON"
+
+debug_bison:
+	cd $(GRAMMAR_DIR) && $(MAKE)
+	$(MAKE) parser EXTRA_CCFLAGS="-DDEBUG_BISON"
+
+debug_flex:
+	cd $(GRAMMAR_DIR) && $(MAKE) flexDebug
+	$(MAKE) parser EXTRA_CCFLAGS=""
 
 
 ############ MAKING OBJS #############
@@ -47,10 +62,10 @@ SemCheck_stmt.o: $(PARSER_OBJS) $(TREE_OBJS) SymTab.o HashTable.o
 SemCheck_expr.o: $(PARSER_OBJS) $(TREE_OBJS) SymTab.o HashTable.o
 	$(CC) $(CCFLAGS) -c SemanticCheck/SemChecks/SemCheck_expr.c
 
-HashTable.o: $(GRAMMAR_DIR)/y.tab.h
+HashTable.o: $(GRAMMAR_DIR)/Grammar.tab.h
 	$(CC) $(CCFLAGS) -c SemanticCheck/HashTable/HashTable.c
 
-SymTab.o: $(GRAMMAR_DIR)/y.tab.h HashTable.o
+SymTab.o: $(GRAMMAR_DIR)/Grammar.tab.h HashTable.o
 	$(CC) $(CCFLAGS) -c SemanticCheck/SymTab/SymTab.c
 
 $(TREE_DIR)/tree.o:
@@ -59,16 +74,8 @@ $(TREE_DIR)/tree.o:
 lexAndYacc:
 	cd $(GRAMMAR_DIR) && $(MAKE)
 
-debugFlexBison:
-	cd $(GRAMMAR_DIR) && $(MAKE) flexDebug
-	CCFLAGS += -DDEBUG_BISON
 
-bisonDebug:
-	cd $(GRAMMAR_DIR) && $(MAKE)
-	CCFLAGS += -DDEBUG_BISON
 
-flexDebug:
-	cd $(GRAMMAR_DIR) && $(MAKE) flexDebug
 
 
 

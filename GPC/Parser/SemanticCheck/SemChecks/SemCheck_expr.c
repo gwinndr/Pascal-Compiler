@@ -18,7 +18,7 @@
 #include "../SymTab/SymTab.h"
 #include "../../ParseTree/tree.h"
 #include "../../ParseTree/tree_types.h"
-#include "../../LexAndYacc/y.tab.h"
+#include "../../LexAndYacc/Grammar.tab.h"
 
 int is_type_ir(int *type);
 int is_and_or(int *type);
@@ -152,6 +152,12 @@ int semcheck_expr_main(int *type_return,
 
         case EXPR_RNUM:
             *type_return = REAL_TYPE;
+            break;
+        
+        case EXPR_STRING:
+            /* String literals are being passed to writeln, which expects BUILTIN_ANY_TYPE.
+               So, let's say a string literal evaluates to this type for now. */
+            *type_return = BUILTIN_ANY_TYPE;
             break;
 
         default:

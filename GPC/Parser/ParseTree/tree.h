@@ -78,7 +78,7 @@ typedef struct Tree
 } Tree_t;
 
 /* GLOBAL TREE */
-Tree_t *parse_tree;
+extern Tree_t *parse_tree;
 
 /* WARNING: Copies are NOT made. Make sure given pointers are safe! */
 /* WARNING: Destroying the tree WILL free given pointers. Do not reference after free! */
@@ -147,7 +147,9 @@ struct Expression *mk_arrayaccess(int line_num, char *id, struct Expression *ind
 struct Expression *mk_functioncall(int line_num, char *id, ListNode_t *args);
 
 struct Expression *mk_inum(int line_num, int i_num);
-
 struct Expression *mk_rnum(int line_num, float r_num);
+
+struct Expression *mk_string(int line_num, char *string);
+
 
 #endif

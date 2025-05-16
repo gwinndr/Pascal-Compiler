@@ -5,19 +5,27 @@
     #include <stdio.h>
     #include <stdlib.h>
     #include "../ErrVars.h"
+#include <string.h>
+#include <ctype.h>
+    void yyerror(const char *s); /* Forward declaration for const-correctness */
     #include "../ParseTree/tree.h"
-    #include "../ParseTree/tree_types.h"
     #include "../List/List.h"
-    #include "y.tab.h"
+extern int yylex(void);
+extern char *yytext;
+extern int yyleng;
 
     /*extern FILE *yyin;*/
     extern int yylex();
 %}
 
+%define parse.error verbose
 %union{
     /* Numbers */
     int i_val;
     float f_val;
+
+    /* Strings */
+    char *str;
 
     /* Operators */
     int op_val;
@@ -95,6 +103,7 @@
 %token REAL_NUM
 %token INT_TYPE
 %token REAL_TYPE
+%token <str> STRING
 
 %token ID
 %token ARRAY
@@ -142,11 +151,15 @@
 %nonassoc THEN
 %nonassoc ELSE
 
+%start program /* Explicitly set the start symbol */
 /* TYPES FOR THE GRAMMAR */
 %type<ident_list> identifier_list
+%type<list> optional_program_parameters
 %type<list> declarations
 %type<list> subprogram_declarations
 %type<stmt> compound_statement
+%type<list> statement_seq_opt  /* New: For zero or more statements */
+%type<list> statement_seq      /* New: For one or more statements */
 
 %type<type_s> type
 %type<i_val> standard_type
@@ -156,8 +169,6 @@
 %type<list> arguments
 %type<list> parameter_list
 
-%type<list> optional_statements
-%type<list> statement_list
 %type<stmt> statement
 %type<stmt> variable_assignment
 %type<stmt> procedure_statement
@@ -175,6 +186,7 @@
 %type<expr> expression
 %type<expr> term
 %type<expr> factor
+%type<str> string_literal
 %type<op_val> sign
 
 /* Rules to extract union values */
@@ -187,15 +199,29 @@
 
 %%
 
+optional_program_parameters
+    : '(' identifier_list ')'
+        { $$ = $2.list; }
+    | /* empty */
+        { $$ = NULL; }
+    ;
+
 program
-    : PROGRAM ident '(' identifier_list ')' ';'
+    : PROGRAM ident optional_program_parameters ';'
      declarations
      subprogram_declarations
      compound_statement
      '.'
      END_OF_FILE
      {
-         parse_tree = mk_program($2.line_num, $2.id, $4.list, $7, $8, $9);
+         // $1: PROGRAM token
+         // $2: ident (type 'ident', provides $2.id and $2.line_num)
+         // $3: optional_program_parameters (type 'list', provides ListNode_t* for args)
+         // $4: ';' token
+         // $5: declarations
+         // $6: subprogram_declarations
+         // $7: compound_statement
+         parse_tree = mk_program($2.line_num, $2.id, $3, $5, $6, $7);
          return -1;
      }
     ;
@@ -214,6 +240,10 @@ int_num
 
 real_num
     : REAL_NUM {$$ = yylval.f_val;}
+    ;
+
+string_literal
+    : STRING {$$ = yylval.str;}
     ;
 
 relop
@@ -352,26 +382,26 @@ parameter_list
     ;
 
 compound_statement
-    : BBEGIN optional_statements END
+    : BBEGIN statement_seq_opt END
         {
             $$ = mk_compoundstatement(line_num, $2);
         }
     ;
 
-optional_statements
-    : statement_list {$$ = $1;}
-    | /* empty */ {$$ = NULL;}
+statement_seq_opt  /* Zero or more statements, handles optional trailing semicolon for the sequence */
+    : /* empty */
+        { $$ = NULL; }
+    | statement_seq
+        { $$ = $1; }
+    | statement_seq ';' /* A sequence of statements can end with a semicolon */
+        { $$ = $1; } /* The list itself is $1, semicolon is consumed */
     ;
 
-statement_list
+statement_seq      /* One or more statements, separated by semicolons */
     : statement
-        {
-            $$ = CreateListNode($1, LIST_STMT);
-        }
-    | statement_list ';' statement
-        {
-            $$ = PushListNodeBack($1, CreateListNode($3, LIST_STMT));
-        }
+        { $$ = CreateListNode($1, LIST_STMT); }
+    | statement_seq ';' statement
+        { $$ = PushListNodeBack($1, CreateListNode($3, LIST_STMT)); }
     ;
 
 statement
@@ -543,6 +573,10 @@ factor
         {
             $$ = mk_rnum(line_num, $1);
         }
+    | string_literal
+        {
+            $$ = mk_string(line_num, $1);
+        }
     | sign factor
         {
             if($1 == MINUS)
@@ -565,16 +599,64 @@ sign
 
 %%
 
-void yyerror(char *s)
-{
-    /*fprintf(stderr, "Error on line %d:%d\n", line_num, col_num);*/
-    if(file_to_parse != NULL)
-    {
-        fprintf(stderr, "Error parsing %s:\n", file_to_parse);
-        fprintf(stderr, "On line %d:\n", line_num);
+// In Grammar.y's C code section (after %%)
+void yyerror(const char *s) { // s is the message from Bison
+    fprintf(stderr, "Error");
+    if (file_to_parse != NULL && *file_to_parse != '\0') {
+        fprintf(stderr, " in '%s'", file_to_parse);
     }
-    else
-        fprintf(stderr, "Error on line %d:\n", line_num);
 
-    fprintf(stderr, "%s\n", s);
+    // Ensure yytext and yyleng are declared extern in %{...%}
+    int current_yyleng = (yytext ? yyleng : 0); // Use yyleng if yytext is valid
+    int start_col = col_num > current_yyleng ? col_num - current_yyleng + 1 : 1;
+
+    fprintf(stderr, " (line %d, column %d)", line_num, start_col);
+
+    // Bison's error message 's'. With %error-verbose, this might be:
+    // "syntax error, unexpected T_SEMICOLON, expecting T_LPAREN or T_IDENTIFIER"
+    // or on older Bisons / simpler errors, just "syntax error"
+    fprintf(stderr, ": %s\n", s);
+
+    // If 's' is generic, but we have yytext (the unexpected token)
+    if (yytext != NULL && *yytext != '\0') {
+        char sanitized_yytext[100];
+        strncpy(sanitized_yytext, yytext, sizeof(sanitized_yytext) - 1);
+        sanitized_yytext[sizeof(sanitized_yytext) - 1] = '\0';
+        for (char *p = sanitized_yytext; *p; ++p) {
+            if (!isprint((unsigned char)*p) && *p != '\n' && *p != '\t') *p = '?';
+        }
+        // Only print if 's' doesn't already prominently feature the unexpected token.
+        // This check is a bit heuristic.
+        if (strstr(s, "unexpected") == NULL || strstr(s, sanitized_yytext) == NULL) {
+             fprintf(stderr, "  Unexpected token: \"%s\"\n", sanitized_yytext);
+        }
+    }
+    
+    // No direct way to get a list of expected tokens from yyparse's default yyerror(char *s)
+    // beyond what 's' provides with %error-verbose.
+    // The 'expecting ...' part *is* what Bison puts in 's'.
+    // If it's not there, Bison didn't generate it for that specific error condition.
+
+    // Context line printing
+    if (file_to_parse != NULL) {
+        FILE* f_ctx = fopen(file_to_parse, "r");
+        if (f_ctx) {
+            char line_buf[256];
+            int current_line = 1;
+            while (current_line < line_num && fgets(line_buf, sizeof(line_buf), f_ctx)) {
+                current_line++;
+            }
+            if (current_line == line_num && fgets(line_buf, sizeof(line_buf), f_ctx)) {
+                line_buf[strcspn(line_buf, "\n\r")] = 0; 
+                fprintf(stderr, "  Context: %s\n", line_buf);
+                if (start_col > 0) {
+                    fprintf(stderr, "           "); 
+                    for (int i = 1; i < start_col; i++) fprintf(stderr, " ");
+                    fprintf(stderr, "^\n");
+                }
+            }
+            fclose(f_ctx);
+        }
+    }
+    fprintf(stderr, "\n");
 }

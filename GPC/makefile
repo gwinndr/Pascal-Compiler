@@ -1,7 +1,7 @@
 CC = gcc
 FLAGS = -g
 OPTIMIZE =
-LIBS = -ll
+LIBS =
 
 PARSER_DIR = Parser
 GRAMMAR_DIR = Parser/LexAndYacc
@@ -9,7 +9,12 @@ TREE_DIR = Parser/ParseTree
 CODEGEN_DIR = CodeGenerator
 OPTIMIZER_DIR = Optimizer
 
-CCFLAGS = $(FLAGS) $(OPTIMIZE)
+# Base CCFLAGS without debug flags
+CCFLAGS_BASE = $(FLAGS) $(OPTIMIZE)
+# Extra flags that can be passed from command line
+EXTRA_CCFLAGS ?=
+# Final CCFLAGS used in compilation
+CCFLAGS = $(CCFLAGS_BASE) $(EXTRA_CCFLAGS)
 
 # Object files to build
 GPC_OBJS = main.o flags.o
@@ -17,15 +22,18 @@ PARSER_OBJS = $(PARSER_DIR)/ParsePascal.o
 TREE_OBJS = $(PARSER_DIR)/List.o $(PARSER_DIR)/tree.o
 SEM_OBJS = $(PARSER_DIR)/SemCheck.o $(PARSER_DIR)/HashTable.o $(PARSER_DIR)/SymTab.o
 SEM_OBJS_MORE = $(PARSER_DIR)/SemCheck_stmt.o $(PARSER_DIR)/SemCheck_expr.o
-GRAMMAR_OBJS = $(GRAMMAR_DIR)/lex.yy.o $(GRAMMAR_DIR)/y.tab.o
-CODEGEN_OBJS = $(CODEGEN_DIR)/codegen.o $(CODEGEN_DIR)/stackmng.o $(CODEGEN_DIR)/expr_tree.o
+GRAMMAR_OBJS = $(GRAMMAR_DIR)/lex.yy.o $(GRAMMAR_DIR)/Grammar.tab.o
+CODEGEN_OBJS = $(CODEGEN_DIR)/Intel_x86-64/codegen.o $(CODEGEN_DIR)/Intel_x86-64/stackmng/stackmng.o $(CODEGEN_DIR)/Intel_x86-64/expr_tree/expr_tree.o
 OPTIMIZER_OBJS = optimizer.o
 ALL_OBJS = $(GPC_OBJS) $(GRAMMAR_OBJS) $(PARSER_OBJS) $(TREE_OBJS) $(SEM_OBJS) $(SEM_OBJS_MORE) $(CODEGEN_OBJS) $(OPTIMIZER_OBJS)
 
 BIN = gpc
 
 ######## THE MAIN BUILD RULES ###########
-release: parser codegen bin
+release:
+	cd Parser && $(MAKE) release
+	$(MAKE) codegen
+	$(MAKE) bin
 
 debug_flexbison: debugFlexBison bin
 debug_flex: flexDebug bin
@@ -54,13 +62,13 @@ codegen:
 	cd $(CODEGEN_DIR) && $(MAKE)
 
 debugFlexBison:
-	cd $(PARSER_DIR) && $(MAKE) debug_flexbison
+	cd $(PARSER_DIR) && $(MAKE) debug_flexbison EXTRA_CCFLAGS="-DDEBUG_BISON"
 
 flexDebug:
-	cd $(PARSER_DIR) && $(MAKE) debug_flex
+	cd $(PARSER_DIR) && $(MAKE) debug_flex EXTRA_CCFLAGS=""
 
 bisonDebug:
-	cd $(PARSER_DIR) && $(MAKE) debug_bison
+	cd $(PARSER_DIR) && $(MAKE) debug_bison EXTRA_CCFLAGS="-DDEBUG_BISON"
 
 
 
